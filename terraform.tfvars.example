@@ -1,0 +1,9 @@
+domain_name      = "example.com"
+allowed_origin   = "https://example.com"
+ses_from_email   = "noreply@example.com"
+contact_to_email = "owner@example.com"
+
+# Enable these only when Route 53 should manage existing CloudFront aliases.
+create_cloudfront_alias_records = true
+cloudfront_domain_name          = "dxxxxxxxxxxxxx.cloudfront.net"
+create_www_alias_record         = true
