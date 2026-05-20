@@ -63,15 +63,6 @@ resource "aws_route53_record" "dmarc" {
   records = [var.dmarc_record_value]
 }
 
-resource "aws_ses_domain_identity_verification" "primary" {
-  domain = aws_ses_domain_identity.primary.id
-
-  depends_on = [
-    aws_route53_record.ses_verification,
-    aws_route53_record.ses_dkim,
-  ]
-}
-
 resource "aws_route53_record" "cloudfront_apex_a" {
   count   = var.create_cloudfront_alias_records ? 1 : 0
   zone_id = aws_route53_zone.primary.zone_id
@@ -199,7 +190,6 @@ resource "aws_lambda_function" "contact" {
   depends_on = [
     aws_cloudwatch_log_group.lambda,
     aws_iam_role_policy.lambda,
-    aws_ses_domain_identity_verification.primary,
   ]
 
   tags = local.common_tags

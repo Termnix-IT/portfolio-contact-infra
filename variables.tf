@@ -52,9 +52,9 @@ variable "contact_to_email" {
 }
 
 variable "lambda_reserved_concurrency" {
-  description = "Reserved concurrency for the contact Lambda to reduce abuse impact."
+  description = "Reserved concurrency for the contact Lambda to reduce abuse impact. Set null when the account concurrency quota is too low."
   type        = number
-  default     = 2
+  default     = null
 }
 
 variable "log_retention_days" {
