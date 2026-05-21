@@ -26,6 +26,9 @@
         "ses:DeleteIdentity",
         "ses:GetIdentityVerificationAttributes",
         "ses:GetIdentityDkimAttributes",
+        "ses:GetAccountSendingEnabled",
+        "ses:GetSendQuota",
+        "ses:GetSendStatistics",
         "ses:ListIdentities",
         "ses:SendEmail",
         "ses:SendRawEmail"
