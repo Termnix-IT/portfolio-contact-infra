@@ -20,13 +20,13 @@ variable "domain_name" {
   }
 }
 
-variable "allowed_origin" {
-  description = "Portfolio site origin allowed to call the Lambda Function URL. Example: https://example.com"
-  type        = string
+variable "allowed_origins" {
+  description = "Portfolio site origins allowed to call the Lambda Function URL. Examples: [\"https://example.com\", \"https://www.example.com\"]"
+  type        = list(string)
 
   validation {
-    condition     = can(regex("^https://[^/]+$", var.allowed_origin))
-    error_message = "allowed_origin must be an HTTPS origin without a path or trailing slash. Example: https://example.com"
+    condition     = length(var.allowed_origins) > 0 && alltrue([for origin in var.allowed_origins : can(regex("^https://[^/]+$", origin))])
+    error_message = "allowed_origins must contain HTTPS origins without paths or trailing slashes. Example: [\"https://example.com\"]"
   }
 }
 

@@ -61,7 +61,7 @@ ns-873.awsdns-45.net
 
 ```hcl
 domain_name      = "example.com"
-allowed_origin   = "https://example.com"
+allowed_origins  = ["https://example.com", "https://www.example.com"]
 ses_from_email   = "noreply@example.com"
 contact_to_email = "owner@example.com"
 
@@ -105,7 +105,7 @@ SES が sandbox のままだと、未検証の宛先へ送信できません。�
 
 ## セキュリティ方針
 
-- CORS は `allowed_origin` のみ許可
+- CORS は `allowed_origins` のみ許可
 - Lambda 側で入力値を検証
 - honeypot フィールド `_gotcha` を確認
 - 問い合わせ内容は保存しない

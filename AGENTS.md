@@ -34,7 +34,7 @@
 
 ## Configuration Rules
 - Put local values in `terraform.tfvars`; do not hard-code them into `main.tf`.
-- Keep `allowed_origin` as an origin only, such as `https://example.com`; do not include `/contact.html` or a trailing slash.
+- Keep each `allowed_origins` entry as an origin only, such as `https://example.com`; do not include `/contact.html` or a trailing slash.
 - `cloudfront_domain_name` must be the CloudFront distribution hostname only, such as `dxxxxxxxxxxxxx.cloudfront.net`; do not include `https://`.
 - Use `ses_from_email` as a sender on the verified domain, such as `noreply@example.com`.
 - Treat `contact_to_email` as sensitive.

@@ -1,5 +1,5 @@
 domain_name      = "example.com"
-allowed_origin   = "https://example.com"
+allowed_origins  = ["https://example.com", "https://www.example.com"]
 ses_from_email   = "noreply@example.com"
 contact_to_email = "owner@example.com"
 

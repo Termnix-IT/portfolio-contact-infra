@@ -6,7 +6,11 @@ from html import escape
 import boto3
 
 
-ALLOWED_ORIGIN = os.environ["ALLOWED_ORIGIN"]
+ALLOWED_ORIGINS = {
+    origin.strip()
+    for origin in os.environ["ALLOWED_ORIGINS"].split(",")
+    if origin.strip()
+}
 CONTACT_TO_EMAIL = os.environ["CONTACT_TO_EMAIL"]
 SES_FROM_EMAIL = os.environ["SES_FROM_EMAIL"]
 
@@ -21,27 +25,28 @@ SES_CLIENT = boto3.client("ses")
 
 def lambda_handler(event, _context):
     method = event.get("requestContext", {}).get("http", {}).get("method", "")
+    origin = (event.get("headers") or {}).get("origin")
 
     if method == "OPTIONS":
-        return response(204, {})
+        return response(204, {}, origin)
 
     if method != "POST":
-        return response(405, {"message": "Method not allowed"})
+        return response(405, {"message": "Method not allowed"}, origin)
 
     try:
         payload = parse_json_body(event)
         normalized = validate_payload(payload)
 
         if payload.get("_gotcha"):
-            return response(200, {"message": "Accepted"})
+            return response(200, {"message": "Accepted"}, origin)
 
         send_contact_email(normalized)
-        return response(200, {"message": "Message sent"})
+        return response(200, {"message": "Message sent"}, origin)
     except ValueError as error:
-        return response(400, {"message": str(error)})
+        return response(400, {"message": str(error)}, origin)
     except Exception:
         print("contact_form_send_failed")
-        return response(500, {"message": "Failed to send message"})
+        return response(500, {"message": "Failed to send message"}, origin)
 
 
 def parse_json_body(event):
@@ -133,11 +138,13 @@ def send_contact_email(contact):
     )
 
 
-def response(status_code, body):
+def response(status_code, body, origin=None):
+    allowed_origin = origin if origin in ALLOWED_ORIGINS else next(iter(ALLOWED_ORIGINS))
+
     return {
         "statusCode": status_code,
         "headers": {
-            "access-control-allow-origin": ALLOWED_ORIGIN,
+            "access-control-allow-origin": allowed_origin,
             "access-control-allow-headers": "content-type",
             "access-control-allow-methods": "POST,OPTIONS",
             "content-type": "application/json; charset=utf-8",

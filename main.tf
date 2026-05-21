@@ -181,7 +181,7 @@ resource "aws_lambda_function" "contact" {
 
   environment {
     variables = {
-      ALLOWED_ORIGIN   = var.allowed_origin
+      ALLOWED_ORIGINS  = join(",", var.allowed_origins)
       CONTACT_TO_EMAIL = var.contact_to_email
       SES_FROM_EMAIL   = var.ses_from_email
     }
@@ -203,7 +203,7 @@ resource "aws_lambda_function_url" "contact" {
     allow_credentials = false
     allow_headers     = ["content-type"]
     allow_methods     = ["POST"]
-    allow_origins     = [var.allowed_origin]
+    allow_origins     = var.allowed_origins
     max_age           = 300
   }
 }
