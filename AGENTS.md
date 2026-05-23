@@ -46,6 +46,7 @@
 - Lambda logs must not include message bodies or email addresses.
 - User-submitted email addresses should be used as `Reply-To`, not as the SES `From` address.
 - Keep CORS restricted to the portfolio site origin.
+- Public Lambda Function URL access requires both `lambda:InvokeFunctionUrl` and `lambda:InvokeFunction` resource permissions for new function URLs.
 
 ## Testing And Validation
 - For Terraform-only edits, run `terraform fmt -check` and `terraform validate`.

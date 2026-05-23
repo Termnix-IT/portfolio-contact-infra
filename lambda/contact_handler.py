@@ -4,6 +4,7 @@ import re
 from html import escape
 
 import boto3
+from botocore.exceptions import ClientError
 
 
 ALLOWED_ORIGINS = {
@@ -44,8 +45,12 @@ def lambda_handler(event, _context):
         return response(200, {"message": "Message sent"}, origin)
     except ValueError as error:
         return response(400, {"message": str(error)}, origin)
-    except Exception:
-        print("contact_form_send_failed")
+    except ClientError as error:
+        error_code = error.response.get("Error", {}).get("Code", "UnknownClientError")
+        print(f"contact_form_send_failed code={error_code}")
+        return response(500, {"message": "Failed to send message"}, origin)
+    except Exception as error:
+        print(f"contact_form_send_failed type={type(error).__name__}")
         return response(500, {"message": "Failed to send message"}, origin)
 
 

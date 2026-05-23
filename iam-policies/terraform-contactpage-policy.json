@@ -101,6 +101,9 @@
       "Action": [
         "logs:CreateLogGroup",
         "logs:DeleteLogGroup",
+        "logs:DescribeLogStreams",
+        "logs:GetLogEvents",
+        "logs:FilterLogEvents",
         "logs:PutRetentionPolicy",
         "logs:ListTagsForResource",
         "logs:TagResource",

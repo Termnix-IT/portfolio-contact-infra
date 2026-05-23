@@ -106,6 +106,8 @@ SES が sandbox のままだと、未検証の宛先へ送信できません。�
 ## セキュリティ方針
 
 - CORS は `allowed_origins` のみ許可
+- Lambda Function URL の公開呼び出し用に `lambda:InvokeFunctionUrl` と `lambda:InvokeFunction` の両方を resource-based policy で許可する
+- Lambda実行ロールのSES送信権限は `ses:FromAddress` 条件で `ses_from_email` のみに制限する
 - Lambda 側で入力値を検証
 - honeypot フィールド `_gotcha` を確認
 - 問い合わせ内容は保存しない

@@ -162,7 +162,12 @@ resource "aws_iam_role_policy" "lambda" {
           "ses:SendEmail",
           "ses:SendRawEmail"
         ]
-        Resource = "arn:aws:ses:${var.aws_region}:${data.aws_caller_identity.current.account_id}:identity/${var.domain_name}"
+        Resource = "*"
+        Condition = {
+          StringEquals = {
+            "ses:FromAddress" = var.ses_from_email
+          }
+        }
       }
     ]
   })
@@ -214,4 +219,12 @@ resource "aws_lambda_permission" "allow_function_url" {
   function_name          = aws_lambda_function.contact.function_name
   principal              = "*"
   function_url_auth_type = "NONE"
+}
+
+resource "aws_lambda_permission" "allow_function_url_invoke_function" {
+  statement_id             = "AllowFunctionUrlInvokeFunction"
+  action                   = "lambda:InvokeFunction"
+  function_name            = aws_lambda_function.contact.function_name
+  principal                = "*"
+  invoked_via_function_url = true
 }
