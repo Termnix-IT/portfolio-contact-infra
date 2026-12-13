@@ -1,125 +1,148 @@
-# 問い合わせフォーム AWS 基盤
+# 問い合わせフォームの AWS 基盤
 
-既存ポートフォリオサイトの `contact.html` から送信された問い合わせを、Lambda Function URL で受け取り、Amazon SES で管理者宛に送信するための Terraform 構成です。
-
-## 構成
-
-```text
-contact.html
-  -> Lambda Function URL
-  -> Lambda
-  -> Amazon SES
-  -> 管理者メール
-```
-
-DNS とメール認証は Route 53 で管理します。
+ポートフォリオの問い合わせを受け取り、Amazon SES で管理者に通知します。
+Terraform の管理対象は東京リージョン（`ap-northeast-1`）の Lambda、SES、ログと、関連する IAM・Route 53 の設定です。
 
 ```text
-Route 53 Hosted Zone
-  -> SES domain verification TXT
-  -> SES DKIM CNAME
-  -> SPF TXT
-  -> DMARC TXT
+/contact.html → Lambda Function URL → Lambda（Python 3.12）→ SES → 管理者メール
 ```
 
-## 前提
+サイト本体と CloudFront 配信は別管理です。フォームの実装と送信先は、サイト側の
+`src/components/ContactForm.astro` にあります。
 
-- AWS region は `ap-northeast-1`
-- ドメイン取得済み
-- レジストラ側で NS を Route 53 に委任できる
-- SES sandbox の状態を確認できる
-- 既存の S3 / CloudFront 配信に使っている DNS レコードを Route 53 側へ移行できる
+## 作業の入口
 
-> 初回 `terraform apply` 後に出力される `route53_name_servers` をレジストラ側に設定します。NS 委任が反映されるまでは、SES domain identity と DKIM は検証完了になりません。
+| 目的 | 参照先 |
+|---|---|
+| AWS に接続せず動作を確認する | [ローカルテスト](#ローカルテスト) |
+| 稼働中の環境を変更する | [既存環境の更新](#既存環境の更新) |
+| 受信できない原因を調べる | [メールが届かないとき](#メールが届かないとき) |
+| 新しい環境を作る | [初回構築](#初回構築) |
 
-## 注意
+## ファイル構成
 
-Route 53 Hosted Zone を作成しただけでは、ドメインの権威 DNS は切り替わりません。`terraform apply` 後に出力される `route53_name_servers` をレジストラ側に設定して、NS 委任を行います。
+| ファイル | 役割 |
+|---|---|
+| `main.tf`、`versions.tf` | 共通設定、Terraform とプロバイダーのバージョン、リージョン |
+| `variables.tf`、`outputs.tf` | 入力値の検証と構築後の出力 |
+| `dns.tf` | Route 53 ホストゾーンと既存 CloudFront 向けの A / AAAA レコード |
+| `ses.tf` | SES ドメイン認証、DKIM、SPF、DMARC と関連する DNS レコード |
+| `lambda.tf`、`lambda/contact_handler.py` | ZIP 作成、関数、Function URL、入力検証、メール送信 |
+| `iam.tf`、`monitoring.tf` | Lambda 実行ロールと CloudWatch Logs の保存期間 |
+| `iam-policies/terraform-contactpage-policy.json` | Terraform を実行するユーザーまたはロール向けの権限例 |
+| `tests/test_contact_handler.py`、`.github/workflows/checks.yml` | 自動テストと GitHub Actions の検証手順 |
 
-既存サイトで独自ドメインを使っている場合、NS 委任前に CloudFront の alias record も Route 53 側に用意してください。用意しないまま NS を切り替えると、既存サイトが名前解決できなくなります。
+すべての `.tf` は同じディレクトリでまとめて実行します。以下のコマンドはリポジトリ直下で実行してください。
 
-## 現在の出力値
+## ローカルテスト
 
-```text
-lambda_function_url = https://74lhuwdzmjjv6rfhk6auutx5gq0okeyl.lambda-url.ap-northeast-1.on.aws/
-route53_zone_id     = Z044555217D7LP82BNGNY
-ses_identity        = arn:aws:ses:ap-northeast-1:277048079345:identity/termnix-it.jp
-```
-
-お名前.com側へ設定するRoute 53 name serverは以下です。
-
-```text
-ns-1098.awsdns-09.org
-ns-1613.awsdns-09.co.uk
-ns-197.awsdns-24.com
-ns-873.awsdns-45.net
-```
-
-## terraform.tfvars 例
-
-`terraform.tfvars.example` を `terraform.tfvars` にコピーして、ローカル環境の値を入れてください。`terraform.tfvars` は秘密値を含むため Git 管理しません。
-
-```hcl
-domain_name      = "example.com"
-allowed_origins  = ["https://example.com", "https://www.example.com"]
-ses_from_email   = "noreply@example.com"
-contact_to_email = "owner@example.com"
-
-# 既存 CloudFront distribution を apex / www に向ける場合だけ有効化する。
-create_cloudfront_alias_records = true
-cloudfront_domain_name          = "dxxxxxxxxxxxxx.cloudfront.net"
-create_www_alias_record         = true
-```
-
-## 適用手順
+Python 3.12 の標準ライブラリで実行できます。テストでは AWS SDK をモックに置き換えるため、
+AWS 認証情報、`terraform.tfvars`、追加パッケージは不要です。実際のメールは送信しません。
 
 ```powershell
-terraform init
-terraform plan
-terraform apply
+python -m unittest discover -s tests -v
 ```
 
-実行ユーザーには、少なくとも Route 53 hosted zone / record、SES domain identity / DKIM、IAM role / inline policy、Lambda function / Function URL、CloudWatch Logs log group を作成できる権限が必要です。権限が不足している場合、`terraform apply` は `AccessDenied` で停止します。
+返信先の有無、文字数の境界、HTML のエスケープ、送信失敗時のログ、下記の JSON 例などを検証します。
+Terraform の静的検証には Terraform 1.6 以上と、初回にプロバイダーを取得できる環境が必要です。
 
-このリポジトリには、現在の構成向けのIAMポリシー例として `iam-policies/terraform-contactpage-policy.json` を置いています。AWS IAMでこのポリシーを作成し、Terraformを実行するIAMユーザーまたはロールへ付与してください。
+```powershell
+terraform fmt -check
+terraform init -backend=false -input=false -lockfile=readonly
+terraform validate
+```
 
-`terraform apply` 後、レジストラ側に `route53_name_servers` を設定します。DNS 反映後に SES domain identity と DKIM が検証されます。Terraform は SES 検証完了を待たないため、NS 委任後に AWS console または SES API で検証状態を確認してください。
+GitHub Actions は `main` 宛てのプルリクエストと `main` 更新時にこれらの検証を実行します。
+AWS への接続、`plan`、`apply` は行いません。GitHub に反映しても本番の Lambda は更新されません。
 
-SES が sandbox のままだと、未検証の宛先へ送信できません。本番運用する場合は SES production access の申請も確認してください。
+## フォームの送信仕様
 
-## フロントエンド接続
-
-`lambda_function_url` の出力値を `contact.html` / `static/main.js` の送信先として使います。
-
-送信 payload は以下を想定しています。
+Function URL に `Content-Type: application/json` で POST します。次の例はテストでも使用します。
 
 ```json
 {
-  "name": "Your Name",
-  "email": "your@example.com",
+  "name": "Example",
+  "email": "visitor@example.com",
   "topic": "technical-question",
-  "message": "問い合わせ本文",
+  "message": "問い合わせフォームの動作確認です。",
   "_gotcha": ""
 }
 ```
 
-## セキュリティ方針
+| 項目 | 入力条件 |
+|---|---|
+| `name`、`topic` | 必須。各 1〜80 文字 |
+| `email` | 任意。指定時はメール形式で 120 文字以内。空文字または省略で返信先なし |
+| `message` | 必須。前後の空白を除いて 10〜2,000 文字 |
+| `_gotcha` | ボット対策用の隠し項目。空のまま送信する |
 
-- CORS は `allowed_origins` のみ許可
-- Lambda Function URL の公開呼び出し用に `lambda:InvokeFunctionUrl` と `lambda:InvokeFunction` の両方を resource-based policy で許可する
-- Lambda実行ロールのSES送信権限は `ses:FromAddress` 条件で `ses_from_email` のみに制限する
-- Lambda 側で入力値を検証
-- honeypot フィールド `_gotcha` を確認
-- 問い合わせ内容は保存しない
-- CloudWatch Logs に本文やメールアドレスを出力しない
-- Lambda reserved concurrency は、アカウントの同時実行数クォータに余裕がある場合だけ設定する
+送信元と宛先は設定で固定し、入力されたメールアドレスは返信先（`Reply-To`）にだけ設定します。
+本文は通知メールに含まれます。Lambda は問い合わせ内容をデータベースに保存せず、本文やアドレスをログにも出力しません。
 
-## Lambda reserved concurrency
+CORS ヘッダーは Function URL 側で設定します。Lambda のレスポンスに重ねて追加しないでください。
+公開 URL の呼び出しには `lambda:InvokeFunctionUrl` と URL 経由に限定した `lambda:InvokeFunction` を許可しています。
+CORS はブラウザ向けの制限なので、公開 URL に対する自動送信を単独では防げません。
 
-`lambda_reserved_concurrency` はデフォルトで `null` です。AWSアカウントの同時実行数クォータが低い状態で小さい値を予約すると、未予約同時実行数がAWSの最低値を下回り、`PutFunctionConcurrency` が失敗します。
+## 既存環境の更新
 
-将来クォータに余裕ができたら、`terraform.tfvars` に以下のように追加して制限できます。
+**既存の AWS 環境を管理するには、対応するローカルの state が必要です。** 別の PC に clone した直後や
+state が見つからない場合は、先に[復旧手順](#バックアップと復旧)を確認してください。
 
-```hcl
-lambda_reserved_concurrency = 2
-```
+1. AWS の接続先アカウントとリージョンを確認し、対象環境の `terraform.tfstate` と `terraform.tfvars` が揃っていることを確認します。
+2. 対象ファイルを編集します。Lambda の変更は `lambda/contact_handler.py` に加えます。ZIP は自動生成されます。
+3. [ローカルテスト](#ローカルテスト)を実行し、以下のコマンドで差分を確認します。
+
+   ```powershell
+   terraform init -lockfile=readonly
+   terraform plan
+   ```
+
+   ホストゾーンの再作成、意図しない削除、ドメイン・許可元・CloudFront の変更が出たら適用を中止します。
+4. 本番変更が必要な場合だけ `terraform apply` を実行し、確認画面で再度差分を確認します。差分がなければ適用は不要です。
+5. 更新後は `terraform plan` で差分が残っていないことを確認します。Function URL が変わった場合はサイト側の送信先も更新します。
+
+### バックアップと復旧
+
+- 作業前に `terraform.tfstate` と `terraform.tfvars` を同じ環境の組として暗号化された保管先へ退避し、適用後の最新版も保管します。
+- state、変数ファイル、保存した plan は機密情報を含み得ます。Git や作業ログに載せないでください。生成された ZIP や `.terraform/` も Git 管理対象外です。
+- PC 移行時は対応するコードとロックファイルを取得し、最新の state と変数ファイルを復元してから `terraform init` と `terraform plan` で照合します。
+- 正しい state が復元できない場合は適用を止め、実在するリソースと Terraform の対応を調べてからインポートを検討します。古い state を戻しても AWS の変更は元に戻りません。
+
+## メールが届かないとき
+
+1. ブラウザの開発者ツールで送信先と HTTP ステータスを確認します。送信先は `terraform output -raw lambda_function_url` と照合します。入力内容を含む画面やログの共有は避けます。
+2. 以下の表で障害箇所を絞り込みます。
+
+   | 症状 | 確認すること |
+   |---|---|
+   | POST がない・CORS エラー | フォームの入力チェック、送信先、`allowed_origins` とサイトのオリジンの一致 |
+   | 400 / 405 | JSON の形式、必須項目、文字数、POST の使用 |
+   | 429 / 5xx | Lambda の同時実行数、Function URL の `Url5xxCount`、CloudWatch Logs の `contact_form_send_failed` |
+   | 200 でも届かない | `_gotcha` に値があると送信を省略。通常の受付後は SES の配信状況と迷惑メールフォルダを確認 |
+
+3. 東京リージョンの SES でドメイン認証、DKIM、送信の有効状態、送信枠、Sandbox の状態を確認します。
+   Sandbox では宛先にも検証が必要です。送信枠の数値だけで本番アクセスの有無は判断できません。
+4. 急激な送信増加があれば、Function URL の `UrlRequestCount` と SES の送信実績を照合します。
+   ロググループは `/aws/lambda/<project_name>-handler`、既定の保存期間は 14 日です。アラームはこの構成に含まれていません。
+
+## 初回構築
+
+1. ドメインを用意し、既存 DNS レコードを確認します。AWS の実行権限は[権限付与手順](権限付与手順.md)を参照し、ポリシー例のアカウント、リージョン、リソース名を対象環境に合わせます。
+2. [設定例](terraform.tfvars.example)を `terraform.tfvars` にコピーし、次の値を設定します。既存の設定ファイルは上書きしないでください。
+
+   | 変数 | 設定方法 |
+   |---|---|
+   | `domain_name` | ドメイン名のみ。例は `example.com` |
+   | `allowed_origins` | HTTPS のオリジンのリスト。パスや末尾のスラッシュは含めない |
+   | `ses_from_email`、`contact_to_email` | 認証するドメインの送信元と管理者の受信先 |
+   | `create_cloudfront_alias_records` | 設定例では有効。既存配信の DNS を管理しない場合は `false` |
+   | `cloudfront_domain_name`、`create_www_alias_record` | 有効時は配信ホスト名のみを指定。必要な場合のみ www も作成 |
+   | `lambda_reserved_concurrency` | 既定は未設定。アカウントの同時実行枠に余裕がある場合のみ指定 |
+
+3. ローカルテスト後に `terraform init`、`terraform plan` の順に実行し、作成対象を確認してから `terraform apply` を実行します。
+   `AccessDenied` の場合は実行権限を確認します。同時実行枠が不足すると `PutFunctionConcurrency` が失敗する場合があります。
+4. **NS 委任前に**、既存サイトやメールに必要なレコードが新しいホストゾーンに揃っていることを確認します。
+   `terraform output route53_name_servers` で取得したネームサーバーをレジストラに登録します。
+5. DNS の反映後に SES のドメイン認証、DKIM、Sandbox の状態を確認してから送信を試します。Terraform は認証完了を待ちません。
+
+必要に応じて `terraform output -raw route53_zone_id` と `terraform output -raw ses_domain_identity_arn` で管理対象を確認できます。
