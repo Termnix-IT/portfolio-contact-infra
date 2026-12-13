@@ -1,0 +1,3 @@
+# Keep Terraform formatting and the Lambda archive stable on Windows.
+*.tf text eol=lf
+lambda/*.py text eol=lf

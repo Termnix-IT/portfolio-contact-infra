@@ -73,7 +73,7 @@ def validate_payload(payload):
 
     if not name:
         raise ValueError("Name is required")
-    if not email or not EMAIL_PATTERN.match(email):
+    if email and not EMAIL_PATTERN.match(email):
         raise ValueError("Valid email is required")
     if not topic:
         raise ValueError("Topic is required")
@@ -112,10 +112,12 @@ def normalize_message(value, max_length):
 
 def send_contact_email(contact):
     subject = f"[Portfolio Contact] {contact['topic']}"
+    reply_to_email = contact["email"]
+    email_display = reply_to_email or "Not provided"
     text_body = (
         "Portfolio site contact\n\n"
         f"Name: {contact['name']}\n"
-        f"Email: {contact['email']}\n"
+        f"Email: {email_display}\n"
         f"Topic: {contact['topic']}\n\n"
         f"Message:\n{contact['message']}\n"
     )
@@ -123,35 +125,33 @@ def send_contact_email(contact):
         "<h1>Portfolio site contact</h1>"
         "<dl>"
         f"<dt>Name</dt><dd>{escape(contact['name'])}</dd>"
-        f"<dt>Email</dt><dd>{escape(contact['email'])}</dd>"
+        f"<dt>Email</dt><dd>{escape(email_display)}</dd>"
         f"<dt>Topic</dt><dd>{escape(contact['topic'])}</dd>"
         "</dl>"
         f"<p>{escape(contact['message']).replace(chr(10), '<br>')}</p>"
     )
 
-    SES_CLIENT.send_email(
-        Source=SES_FROM_EMAIL,
-        Destination={"ToAddresses": [CONTACT_TO_EMAIL]},
-        ReplyToAddresses=[contact["email"]],
-        Message={
+    email_request = {
+        "Source": SES_FROM_EMAIL,
+        "Destination": {"ToAddresses": [CONTACT_TO_EMAIL]},
+        "Message": {
             "Subject": {"Data": subject, "Charset": "UTF-8"},
             "Body": {
                 "Text": {"Data": text_body, "Charset": "UTF-8"},
                 "Html": {"Data": html_body, "Charset": "UTF-8"},
             },
         },
-    )
+    }
+    if reply_to_email:
+        email_request["ReplyToAddresses"] = [reply_to_email]
+
+    SES_CLIENT.send_email(**email_request)
 
 
-def response(status_code, body, origin=None):
-    allowed_origin = origin if origin in ALLOWED_ORIGINS else next(iter(ALLOWED_ORIGINS))
-
+def response(status_code, body, _origin=None):
     return {
         "statusCode": status_code,
         "headers": {
-            "access-control-allow-origin": allowed_origin,
-            "access-control-allow-headers": "content-type",
-            "access-control-allow-methods": "POST,OPTIONS",
             "content-type": "application/json; charset=utf-8",
         },
         "body": json.dumps(body, ensure_ascii=False),
