@@ -37,7 +37,8 @@ resource "aws_iam_role_policy" "lambda" {
         Action = "ses:SendEmail"
         Resource = [
           aws_ses_domain_identity.primary.arn,
-          "arn:aws:ses:${var.aws_region}:${data.aws_caller_identity.current.account_id}:identity/${var.ses_from_email}"
+          "arn:aws:ses:${var.aws_region}:${data.aws_caller_identity.current.account_id}:identity/${var.ses_from_email}",
+          "arn:aws:ses:${var.aws_region}:${data.aws_caller_identity.current.account_id}:identity/${var.contact_to_email}"
         ]
         Condition = {
           StringEquals = {

@@ -43,7 +43,8 @@ run "only_send_contact_notifications" {
         Action = "ses:SendEmail"
         Resource = [
           "arn:aws:ses:ap-northeast-1:123456789012:identity/example.com",
-          "arn:aws:ses:ap-northeast-1:123456789012:identity/sender@example.com"
+          "arn:aws:ses:ap-northeast-1:123456789012:identity/sender@example.com",
+          "arn:aws:ses:ap-northeast-1:123456789012:identity/inbox@example.com"
         ]
         Condition = {
           StringEquals                = { "ses:FromAddress" = "sender@example.com" }
