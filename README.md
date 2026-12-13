@@ -29,8 +29,8 @@ Terraform の管理対象は東京リージョン（`ap-northeast-1`）の Lambd
 | `ses.tf` | SES ドメイン認証、DKIM、SPF、DMARC と関連する DNS レコード |
 | `lambda.tf`、`lambda/contact_handler.py` | ZIP 作成、関数、Function URL、入力検証、メール送信 |
 | `iam.tf`、`monitoring.tf` | Lambda 実行ロールと CloudWatch Logs の保存期間 |
-| `iam-policies/terraform-contactpage-policy.json` | Terraform を実行するユーザーまたはロール向けの権限例 |
-| `tests/test_contact_handler.py`、`.github/workflows/checks.yml` | 自動テストと GitHub Actions の検証手順 |
+| `iam-policies/terraform-contactpage-policy.json` | 既存環境の通常運用向けの権限例。初回構築・IAM 変更は別権限 |
+| `tests/`、`.github/workflows/checks.yml` | ハンドラーと IAM の自動テスト、GitHub Actions の検証手順 |
 
 すべての `.tf` は同じディレクトリでまとめて実行します。以下のコマンドはリポジトリ直下で実行してください。
 
@@ -52,12 +52,20 @@ terraform init -backend=false -input=false -lockfile=readonly
 terraform validate
 ```
 
+IAM のテストでは AWS と ZIP 作成をモックに置き換え、架空のアドレスで権限を検証します。CI と同じ Terraform 1.14.6 で実行できます。
+
+```powershell
+terraform fmt -check tests/terraform
+terraform test -test-directory=tests/terraform
+```
+
 GitHub Actions は `main` 宛てのプルリクエストと `main` 更新時にこれらの検証を実行します。
-AWS への接続、`plan`、`apply` は行いません。GitHub に反映しても本番の Lambda は更新されません。
+本番環境への接続や適用は行いません。GitHub に反映しても本番の Lambda は更新されません。
 
 ## フォームの送信仕様
 
-Function URL に `Content-Type: application/json` で POST します。次の例はテストでも使用します。
+Function URL に `Content-Type: application/json` で UTF-8 の JSON オブジェクトを POST します。
+本文全体は 32 KiB までです。各項目は文字列で、配列や `null` は受け付けません。次の例はテストでも使用します。
 
 ```json
 {
@@ -72,12 +80,16 @@ Function URL に `Content-Type: application/json` で POST します。次の例
 | 項目 | 入力条件 |
 |---|---|
 | `name`、`topic` | 必須。各 1〜80 文字 |
-| `email` | 任意。指定時はメール形式で 120 文字以内。空文字または省略で返信先なし |
+| `email` | 任意。ASCII の単一アドレスで 120 文字以内、@ より前は 64 文字以内。空文字または省略で返信先なし |
 | `message` | 必須。前後の空白を除いて 10〜2,000 文字 |
 | `_gotcha` | ボット対策用の隠し項目。空のまま送信する |
 
-送信元と宛先は設定で固定し、入力されたメールアドレスは返信先（`Reply-To`）にだけ設定します。
+送信元と宛先は設定で固定し、入力されたメールアドレスは返信先（`Reply-To`）と通知本文に使用します。
 本文は通知メールに含まれます。Lambda は問い合わせ内容をデータベースに保存せず、本文やアドレスをログにも出力しません。
+
+実行ロールの送信権限は `ses:SendEmail` に限定し、SES の認証ドメインと送信元アドレスの ARN を指定します。
+送信元は `ses:FromAddress`、全宛先は `ses:Recipients` で照合します。宛先がない場合も拒否します。
+**送信先は適用後の IAM ポリシーと Lambda 環境変数に含まれます。** 両方の参照権限を運用担当者に限定してください。
 
 CORS ヘッダーは Function URL 側で設定します。Lambda のレスポンスに重ねて追加しないでください。
 公開 URL の呼び出しには `lambda:InvokeFunctionUrl` と URL 経由に限定した `lambda:InvokeFunction` を許可しています。
@@ -116,7 +128,8 @@ state が見つからない場合は、先に[復旧手順](#バックアップ�
    | 症状 | 確認すること |
    |---|---|
    | POST がない・CORS エラー | フォームの入力チェック、送信先、`allowed_origins` とサイトのオリジンの一致 |
-   | 400 / 405 | JSON の形式、必須項目、文字数、POST の使用 |
+   | 400 / 405 | JSON の形式、項目の型、必須項目、文字数、POST の使用 |
+   | 413 / 415 | リクエスト全体のバイト数、Content-Type、Base64 になっていないか |
    | 429 / 5xx | Lambda の同時実行数、Function URL の `Url5xxCount`、CloudWatch Logs の `contact_form_send_failed` |
    | 200 でも届かない | `_gotcha` に値があると送信を省略。通常の受付後は SES の配信状況と迷惑メールフォルダを確認 |
 
@@ -127,7 +140,7 @@ state が見つからない場合は、先に[復旧手順](#バックアップ�
 
 ## 初回構築
 
-1. ドメインを用意し、既存 DNS レコードを確認します。AWS の実行権限は[権限付与手順](権限付与手順.md)を参照し、ポリシー例のアカウント、リージョン、リソース名を対象環境に合わせます。
+1. ドメインを用意し、既存 DNS レコードを確認します。[権限付与手順](権限付与手順.md)に従い、構築用の権限を用意します。通常運用用の権限例だけでは作成できません。
 2. [設定例](terraform.tfvars.example)を `terraform.tfvars` にコピーし、次の値を設定します。既存の設定ファイルは上書きしないでください。
 
    | 変数 | 設定方法 |
