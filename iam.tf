@@ -34,14 +34,20 @@ resource "aws_iam_role_policy" "lambda" {
       },
       {
         Effect = "Allow"
-        Action = [
-          "ses:SendEmail",
-          "ses:SendRawEmail"
+        Action = "ses:SendEmail"
+        Resource = [
+          aws_ses_domain_identity.primary.arn,
+          "arn:aws:ses:${var.aws_region}:${data.aws_caller_identity.current.account_id}:identity/${var.ses_from_email}"
         ]
-        Resource = "*"
         Condition = {
           StringEquals = {
             "ses:FromAddress" = var.ses_from_email
+          }
+          "ForAllValues:StringEquals" = {
+            "ses:Recipients" = [var.contact_to_email]
+          }
+          Null = {
+            "ses:Recipients" = "false"
           }
         }
       }
